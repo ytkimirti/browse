@@ -409,24 +409,20 @@ if (!REMOTE_HOST) {
 
   /* ── what the caller's environment does, or fails to do, over there ────── */
 
-  // A remote is where the camoufox fallback actually happens: no server has
-  // camoufox, so EVERY default remote session is a chromium one that was asked
-  // for camoufox. The recording is the deliverable, and a video with no cursor
-  // and no keystrokes is the failure this catches — whichever engine the daemon
-  // ended up on, and whether it announced the fallback or not. Both overlays announce
-  // themselves on `window`, which is the only observable that does not require
-  // reading pixels back out of the mp4.
+  // A default remote session is a chromium one. The recording is the
+  // deliverable, and a video with no cursor and no keystrokes is the failure
+  // this catches. Both overlays announce themselves on `window`, which is the
+  // only observable that does not require reading pixels back out of the mp4.
   const OVERLAYS = 'JSON.stringify([!!window.__browseCursor, !!window.__browseKeys])';
   try {
-    let r = browseRemote("-s", `${SESSION}-fb`, "open", "https://example.com");
+    let r = browseRemote("-s", `${SESSION}-dflt`, "open", "https://example.com");
     check("a default-engine remote session opens", r.code === 0, `${r.code} ${r.err}`);
-    check("…having fallen back to chromium (no camoufox on a server)",
-      /camoufox not installed/.test(r.err), r.err);
-    r = browseRemote("-s", `${SESSION}-fb`, "run", `await page.evaluate('${OVERLAYS}')`);
-    check("…and the fallback keeps the cursor AND keystroke overlays",
+    check("…on chromium, with no engine note", /: chromium/.test(r.err) && !/camoufox/.test(r.err), r.err);
+    r = browseRemote("-s", `${SESSION}-dflt`, "run", `await page.evaluate('${OVERLAYS}')`);
+    check("…and it keeps the cursor AND keystroke overlays",
       r.code === 0 && /\[true,true\]/.test(r.out.replace(/\s/g, "")), `${r.code} ${r.out}`);
   } finally {
-    browseRemote("-s", `${SESSION}-fb`, "close");
+    browseRemote("-s", `${SESSION}-dflt`, "close");
   }
 
   // `browse help` promises every launch flag is also an env var and that the

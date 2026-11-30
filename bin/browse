@@ -300,11 +300,11 @@ if [[ "$CMD" == "setup" ]]; then
         echo "browse: ✓ camoufox stealth engine ready (video recording patched in)"
       else
         echo "browse: ! camoufox linked but the video patch failed — camoufox sessions will not record."
-        echo "browse:   Use BROWSE_ENGINE=chromium for anything you need a video of."
+        echo "browse:   Drop --camoufox for anything you need a video of."
       fi
     fi
   else
-    echo "browse: • camoufox not installed — the default engine will be chromium."
+    echo "browse: • camoufox not installed — --camoufox will refuse to start."
     echo "browse:   For headless bot-wall bypass:"
     echo "browse:     uv tool install -U camoufox"
     echo "browse:     ~/.local/share/uv/tools/camoufox/bin/python -m camoufox fetch"
@@ -347,11 +347,11 @@ if ! main_installed; then
   install_main >&2
 fi
 # camoufox can be installed long after browse was; pick it up without a manual
-# setup re-run, since silently falling back to chromium is exactly the failure
-# mode this is here to prevent.
+# setup re-run; without the link camoufox runs on the unpinned playwright and
+# does not record.
 if have_camoufox && ! camoufox_pw_ready; then
   echo "browse: linking camoufox to its pinned playwright-core $CAMOU_PW_VERSION (one-time)…" >&2
-  install_camoufox_pw >&2 || echo "browse: camoufox video patch failed — its sessions will not record (BROWSE_ENGINE=chromium to be sure)" >&2
+  install_camoufox_pw >&2 || echo "browse: camoufox video patch failed — its sessions will not record (drop --camoufox for video)" >&2
 fi
 
 # playwright is resolved from the data home, not next to the source file

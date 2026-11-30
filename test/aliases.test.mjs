@@ -8,8 +8,7 @@
 //   BROWSE_ENGINE=camoufox node test/aliases.test.mjs
 //
 // Nothing here is engine-dependent, but the run still VERIFIES the engine it
-// asked for: a silent camoufox→chromium fallback would mean the camoufox run
-// tested nothing new.
+// asked for, so a run that never reached camoufox cannot pass as one.
 //
 // Artifacts land in a temp dir (BROWSE_OUT) removed at the end, and the session
 // name is unique per run, so this never touches a real session.
@@ -182,7 +181,7 @@ try {
   const log = join(OUT, "browsed.log");
   const engineLine = existsSync(log) ? /engine (\w+)/.exec(readFileSync(log, "utf8")) : null;
   check(`the daemon really launched ${ENGINE}`, engineLine && engineLine[1] === ENGINE,
-    `daemon reports engine '${engineLine ? engineLine[1] : "?"}' — a silent fallback means this run tested nothing new`);
+    `daemon reports engine '${engineLine ? engineLine[1] : "?"}' — this run tested nothing new`);
   check("the daemon never crashed",
     existsSync(log) && !/unhandled rejection|uncaught exception/.test(readFileSync(log, "utf8")),
     existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => /unhandled|uncaught/.test(l)).join("\n") : "no browsed.log");

@@ -35,6 +35,10 @@ try {
     fails(['--device-scale', value, 'open', 'about:blank'], /device-scale wants/);
   fails(['open', 'about:blank'], /BROWSE_DEVICE_SCALE wants/, { BROWSE_DEVICE_SCALE: 'NaN' });
   fails(['--camoufox', '--device-scale', '2', 'open', 'about:blank'], /requires --chromium/);
+  // Chromium is the default engine, so no engine named still takes a density.
+  ok(['--device-scale', '3', 'open', 'about:blank'], { BROWSE_ENGINE: '' });
+  assert.equal(ok(['eval', 'devicePixelRatio'], { BROWSE_ENGINE: '' }), '3');
+  ok(['close'], { BROWSE_ENGINE: '' });
   fails(['--cdp', 'http://localhost:1', '--no-video', '--device-scale', '2', 'open'], /borrows the existing browser settings/);
   assert.match(ok(['whoami']), /not running/);
   ok(['--chromium', '--viewport', '360x240', 'open', `file://${page}`]);

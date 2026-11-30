@@ -15,8 +15,8 @@
 // Asserts stdout AND exit status for both the success and the failure paths.
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -65,8 +65,8 @@ function browse(...args) {
 
 /** Run a command that really starts a browser. Uses the launcher and the REAL
  *  data home, so it picks up the installed playwright + camoufox link — with a
- *  temp BROWSE_HOME, camoufox has no pinned playwright-core to load and silently
- *  falls back to chromium, which would make every --camoufox assertion vacuous.
+ *  temp BROWSE_HOME, camoufox has no pinned playwright-core to load and runs
+ *  unpatched, so its recording assertions would test the wrong build.
  *  Isolation comes from the unique session name + temp BROWSE_OUT instead. */
 function browseLive(...args) {
   const r = spawnSync(BIN, args, { encoding: "utf8", env: ENV, timeout: 180000 });
@@ -237,6 +237,25 @@ console.log("\nhelp");
 
 /* ── flags actually reaching the browser ────────────────────────────────── */
 
+console.log("\ncamoufox that is not there is an error, never a quiet chromium");
+{
+  // camoufox is only ever asked for by name, so a missing one must say so and
+  // exit 1. A temp HOME hides the uv-installed camoufox; the real data home
+  // keeps playwright where the launcher expects it.
+  const home = mkdtempSync(join(tmpdir(), "browse-nocamou-"));
+  const env = { ...ENV, HOME: home, BROWSE_HOME: join(homedir(), ".browse"), BROWSE_CAMOUFOX_PYTHON: "/bin/false" };
+  const name = `${SESSION}-nocamou`;
+  if (spawnSync("python3", ["-c", "import camoufox"]).status === 0) {
+    console.log("  skip (this python3 imports camoufox, so it cannot be hidden)");
+  } else {
+    const r = spawnSync(BIN, ["-s", name, "--camoufox", "open", "about:blank"], { encoding: "utf8", env, timeout: 180000 });
+    check("--camoufox with no camoufox exits 1 and names the fix",
+      r.status === 1 && /camoufox is unavailable/.test(r.stderr) && /browse setup/.test(r.stderr), `${r.status} ${r.stderr}`);
+    spawnSync(BIN, ["-s", name, "close"], { encoding: "utf8", env, timeout: 60000 });
+  }
+  rmSync(home, { recursive: true, force: true });
+}
+
 console.log("\nlaunch flags reach the daemon");
 try {
   // --chromium/--camoufox is the one flag whose effect is legible without a
@@ -245,9 +264,8 @@ try {
   let r = browseLive(`--${want}`, "--no-net", "--viewport", "800x600", "open", "about:blank");
   check(`open --${want} succeeds`, r.code === 0, `${r.code} ${r.err}`);
 
-  // The engine actually launched, not the one asked for: browse falls back to
-  // chromium when camoufox can't start, and only the daemon log says so. Without
-  // this, `--camoufox` "passing" could mean the flag never arrived at all.
+  // The engine actually launched, from the daemon log. Without this,
+  // `--camoufox` "passing" could mean the flag never arrived at all.
   const log = existsSync(join(OUT, "browsed.log")) ? readFileSync(join(OUT, "browsed.log"), "utf8") : "";
   const engineLine = /engine (\w+)/.exec(log);
   check(`--${want} is what the daemon actually launched`,

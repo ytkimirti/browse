@@ -89,13 +89,13 @@
  *                      (default: resolve next to this file)
  *   BROWSE_CAMOUFOX_PYTHON  python that can `import camoufox` (default python3)
  *
- * On the engine (`--camoufox`, the default, vs `--chromium`): camoufox is a
+ * On the engine (`--chromium`, the default, vs `--camoufox`): camoufox is a
  * Firefox build with C++-level fingerprint patches. It clears Cloudflare's JS
  * managed challenge HEADLESSLY, which Chromium cannot (its new-headless gets an
  * unsolved cf_clearance, and headed Chrome can't be hidden on macOS —
- * --window-position is clamped onto a real display). It falls back to chromium
- * by itself if camoufox isn't installed. Chromium-only, so these NEED
- * --chromium: `browse emulate` (CDP) and saving a .pdf. The engine also decides
+ * --window-position is clamped onto a real display). Ask for it on a
+ * bot-walled site; it fails loudly if it isn't installed. Chromium-only:
+ * `browse emulate` (CDP) and saving a .pdf. The engine also decides
  * which dir a `-p` profile uses, since the two profile formats are incompatible
  * (see profileDir).
  */
@@ -340,7 +340,7 @@ function profileCookies(dir, engine, name) {
     // running browser holds ("database is locked"), and also on a cleanly closed
     // firefox profile whose -wal/-shm sidecars are gone ("unable to open database
     // file"). Both are the normal state of a real profile, which made this whole
-    // feature unusable on camoufox - the DEFAULT engine - while blaming a missing
+    // feature unusable on camoufox while blaming a missing
     // sqlite3. immutable promises we will not write and skips the locking layer.
     const r = spawnSync("sqlite3", [`file:${db}?immutable=1`, sql], { encoding: "utf8", timeout: 10000 });
     if (r.error && r.error.code === "ENOENT") return null; // no sqlite3 on this machine
@@ -452,16 +452,16 @@ const VIEWPORT = (() => {
 const LOCALE = process.env.BROWSE_LOCALE || "en-US";
 const HEADFUL = process.env.BROWSE_HEADFUL === "1";
 const DEVICE_SCALE = Number(process.env.BROWSE_DEVICE_SCALE ?? 2);
-// Which browser the daemon drives. `camoufox` is a Firefox build with
-// fingerprint patches applied in C++ — it clears Cloudflare's JS managed
-// challenge *headlessly*, which Chromium cannot do at all (its new-headless
-// gets an unsolved cf_clearance, and headed Chrome can't be hidden on macOS:
-// --window-position is clamped onto the nearest real display). Default, because
-// most of what we drive is someone else's bot-walled site.
-// `BROWSE_ENGINE=chromium` switches back — needed for `emulate` and PDF export,
-// which are CDP-only (see engineSupportsCdp).
-const ENGINE = (process.env.BROWSE_ENGINE || "camoufox").toLowerCase();
-let USING_CAMOUFOX = ENGINE === "camoufox";
+// Which browser the daemon drives. Chromium by default: most of what we drive
+// is our own app, where what matters is that a screenshot looks like the page
+// on a Mac (2x pixels, see DEVICE_SCALE; unhinted text, see launchWith).
+// `camoufox` is a Firefox build with fingerprint patches applied in C++ — it
+// clears Cloudflare's JS managed challenge *headlessly*, which Chromium cannot
+// do at all (its new-headless gets an unsolved cf_clearance, and headed Chrome
+// can't be hidden on macOS: --window-position is clamped onto the nearest real
+// display). `BROWSE_ENGINE=camoufox` for someone else's bot-walled site.
+const ENGINE = (process.env.BROWSE_ENGINE || "chromium").toLowerCase();
+const USING_CAMOUFOX = ENGINE === "camoufox";
 const IDLE_MS = process.env.BROWSE_IDLE_MS === undefined
   ? 30 * 60 * 1000
   : Math.max(0, Number(process.env.BROWSE_IDLE_MS) || 0);
@@ -697,8 +697,8 @@ const CDP_ENDPOINT = process.env.BROWSE_CDP || "";
 // because that rewrite is another init script injected into every page, and
 // under camoufox the point is to look like an untouched browser. Set
 // BROWSE_POPUPS=0 to force the same-tab rewrite back on.
-let POPUPS = USING_CAMOUFOX ? process.env.BROWSE_POPUPS !== "0"
-                            : process.env.BROWSE_POPUPS === "1";
+const POPUPS = USING_CAMOUFOX ? process.env.BROWSE_POPUPS !== "0"
+                              : process.env.BROWSE_POPUPS === "1";
 
 /** `browse emulate net=<preset>` - Chrome DevTools' own throttling numbers
  *  (latency in ms, throughput in BYTES/sec). `net=off` clears the override. */
@@ -1346,19 +1346,6 @@ function cursorInitScript(scale) {
 // engines, --no-keylog for a stealth run.
 const KEYLOG = process.env.BROWSE_KEYLOG !== "0";
 /**
- * Re-derive the engine-chosen default above once the engine is actually KNOWN.
- * It is not always the one asked for: camoufox is the default and the daemon
- * falls back to chromium whenever it is not installed — which is every box,
- * since a server has no camoufox. Only POPUPS is still decided by engine; the
- * cursor and keystroke overlays are on either way, which is what stopped every
- * fallback session from recording with no pointer and no keystrokes in it.
- */
-function adoptEngineDefaults(engine) {
-  USING_CAMOUFOX = engine === "camoufox";
-  POPUPS = USING_CAMOUFOX ? process.env.BROWSE_POPUPS !== "0"
-                          : process.env.BROWSE_POPUPS === "1";
-}
-/**
  * Per-keystroke delay (ms) so `fill`/`type` enter text like a person typing —
  * fast, but not an instant paste. BROWSE_TYPE_DELAY overrides (0 = instant). The
  * keystroke overlay reveals at the same rate so the bezel stays in sync.
@@ -1668,9 +1655,9 @@ Run the browser on another machine:
 Launch flags (before the command, on the one that STARTS the session; a live one refuses changes):
   --cdp <endpoint>                  attach to a running Chromium over http(s)/ws(s). No --video,
                                     init, middleware, emulate or state --load; close leaves it open.
-  --headful / --headless            show the browser window (headed with no -p defaults to chromium)
-  --camoufox / --chromium           engine (default camoufox, which clears bot walls). chromium is
-                                    needed for emulate tz/locale/cpu/net, PDF and cdp() in run
+  --headful / --headless            show the browser window
+  --chromium / --camoufox           engine (default chromium). camoufox clears bot walls but has no
+                                    emulate tz/locale/cpu/net, PDF, cdp() in run or 2x pixels
   --viewport <WxH>                  page and video frame size (default 1280x800)
   --device-scale <number>           chromium pixel density (1..3, default 2)
   --cursor / --no-cursor            on-page cursor overlay (default on)
@@ -1691,7 +1678,7 @@ Persistent profile (stay logged in across close → open):
                                     (a cookie is not proof of a login)
   browse -p <name> clear            delete a profile (--chromium / --camoufox: just that half)
   A profile is stored PER ENGINE: log in on the engine you will drive with. Locally, with no engine
-  flag, a profile reopens on the engine it was last used with; --remote defaults to camoufox.
+  flag, a profile reopens on the engine it was last used with; --remote defaults to chromium.
 
 Artifacts per session: transcript.md, shots/, network.jsonl, console.jsonl, browsed.log,
 recording.mp4 (--video), in one dir per session under ${join(BROWSE_HOME, "sessions")}/.
@@ -3214,7 +3201,7 @@ function validateDeviceScale(env) {
   if (env.BROWSE_DEVICE_SCALE === undefined) return;
   if (!LAUNCH_OPTS["--device-scale"].check(String(env.BROWSE_DEVICE_SCALE)))
     throw new Error("BROWSE_DEVICE_SCALE wants a number from 1 to 3");
-  if (Number(env.BROWSE_DEVICE_SCALE) !== 1 && env.BROWSE_ENGINE !== "chromium")
+  if (Number(env.BROWSE_DEVICE_SCALE) !== 1 && (env.BROWSE_ENGINE || "chromium") !== "chromium")
     throw new Error("--device-scale above 1 requires --chromium; Camoufox recording uses a fixed 1x paint scale");
 }
 
@@ -3288,7 +3275,7 @@ function launchMismatch(launch, seen, profileSeen) {
 
 /** When `-p <name>` names no engine, the engine that profile was last used on:
  *  its two halves are separate logins, and landing on the empty one of the two
- *  (camoufox is the default) reads as "the login expired". Null when there is
+ *  reads as "the login expired". Null when there is
  *  nothing to go on. Newest top-level write wins; no du, no cookie read. */
 function profileEngine(name) {
   let best = null, bestAt = 0;
@@ -3393,13 +3380,9 @@ async function client(argv) {
   }
   // A profile's two engine halves are separate logins: with no engine named,
   // a session starts on the half it was last used with rather than the default's.
-  // A headed window with no profile is for a person to look at, so it opens as
-  // Chromium; camoufox stays the headless default, where its fingerprinting
-  // earns its keep. A profile keeps its own rule: its login lives in one half.
   const inferEngine = () => {
     if (LAUNCH_ENV.BROWSE_ENGINE || process.env.BROWSE_ENGINE || LAUNCH_ENV.BROWSE_CDP || process.env.BROWSE_CDP) return null;
-    if (PROFILE) return REMOTE ? null : profileEngine(PROFILE);
-    return (LAUNCH_ENV.BROWSE_HEADFUL ?? process.env.BROWSE_HEADFUL) === "1" ? "chromium" : null;
+    return PROFILE && !REMOTE ? profileEngine(PROFILE) : null;
   };
   if (process.env.BROWSE_PREFLIGHT === "1") {
     // A live session is judged against how it really started (launchMismatch),
@@ -4588,7 +4571,7 @@ function logDaemon(msg) {
  * simpler wiring.
  *
  * Returns null when camoufox isn't importable or its browser isn't fetched, so
- * the caller can fall back to Chromium instead of dying.
+ * the caller can say so instead of dying on a stack trace.
  */
 /** The window size camoufox actually settled on, read back out of the
  *  fingerprint it just generated. That fingerprint arrives as CAMOU_CONFIG_1..N
@@ -4732,8 +4715,8 @@ async function daemon() {
   // when it exists, and only fall back to the main install.
   // `browse setup` (and the launcher, on first sight of camoufox) installs that
   // pinned copy. Without it we still TRY the main install, but the launch almost
-  // certainly fails — so remember why, to turn the eventual chromium fallback
-  // from a mystery into one actionable line.
+  // certainly fails — so remember why, to turn that failure from a protocol
+  // dump into one actionable line.
   let pinnedMissing = false;
   const firefoxFor = () => {
     const pinned = join(BROWSE_HOME, "camoufox-pw", "package.json");
@@ -4749,31 +4732,21 @@ async function daemon() {
   // localStorage in its own user-data dir, so logins and tokens SURVIVE
   // close→open (one browser at a time per profile — the dir is locked while
   // live). Without it, every session is a throwaway context: nothing persists.
-  // Resolve the engine. camoufox is the default but must degrade gracefully:
-  // if its Python package or browser build is missing we log and fall back to
-  // Chromium rather than leaving the agent with a dead daemon.
-  // A fallback used to be visible ONLY in browsed.log, so a user who had
-  // installed camoufox got silently downgraded to Chromium with no way to tell.
-  // Whatever lands here is echoed on the first `open`.
+  // Resolve the engine. camoufox is only ever asked for by name (flag, env or a
+  // profile's half), so when it is missing or will not start that is an error,
+  // never a quiet switch to Chromium. Whatever lands in engineNote is echoed on
+  // the first `open`.
   let engineNote = null;
-  // Playwright's launch errors are a multi-KB protocol dump — useless inline,
-  // so the note stays one actionable line and the full text goes to browsed.log.
-  const fallback = (note, detail) => { engineNote = note; logDaemon(detail ? `${note} :: ${detail}` : note); };
   validateCdpLaunch(process.env, PROFILE);
   validateDeviceScale(process.env);
-  let engine = CDP_ENDPOINT ? "chromium" : ENGINE, camouOpts = null;
-  const requireEngine = !!PROFILE || !!process.env.BROWSE_ENGINE;
+  const engine = CDP_ENDPOINT ? "chromium" : ENGINE;
+  let camouOpts = null;
   if (engine === "camoufox") {
     camouOpts = camoufoxLaunchOptions();
     if (!camouOpts) {
-      if (requireEngine) throw new Error("camoufox is unavailable. Run 'browse setup' to install it. The requested engine/profile was preserved; start a separate session with --chromium only if you intend to use its separate profile.");
-      fallback("camoufox not installed, older than 0.5.9, or not fetched — using chromium. " +
-               "Set it up with `uv tool install -U camoufox` then " +
-               "`~/.local/share/uv/tools/camoufox/bin/python -m camoufox fetch`, " +
-               "and re-run `browse setup`.");
-      engine = "chromium";
+      throw new Error("camoufox is unavailable. Run 'browse setup' to install it. The requested engine/profile was preserved; start a separate session with --chromium only if you intend to use its separate profile.");
     } else if (CAMOU_WINDOW_NOTE) {
-      fallback(CAMOU_WINDOW_NOTE); // camoufox still launches, the frame just won't match
+      engineNote = CAMOU_WINDOW_NOTE; // camoufox still launches, the frame just won't match
     }
   }
   logDaemon(`engine ${engine}${engine === "camoufox" ? ` (${camouOpts.executable_path})` : ""}`);
@@ -4783,15 +4756,19 @@ async function daemon() {
   const recordVideo = VIDEO_ON ? { dir: VIDEO_DIR, size: VIEWPORT } : undefined;
   let browser = null, context;
 
-  // One launch attempt for a given engine, so a camoufox failure (missing build,
-  // protocol skew after an upgrade, …) can retry on Chromium instead of leaving
-  // the agent with a dead daemon and a stack trace.
-  const launchWith = async (eng) => {
-    const camou = eng === "camoufox";
+  // One launch of the resolved engine.
+  const launchWith = async () => {
+    const camou = engine === "camoufox";
     const launcher = camou ? firefoxFor() : chromium;
     const args = camou ? (camouOpts.args || [])
       : [`--lang=${LOCALE}`, `--accept-lang=${LOCALE}`,
-         ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : [])];
+         // Headless Chromium on Linux hints web fonts and snaps each glyph to a
+         // whole pixel, so text comes out thin with uneven gaps ("Continue  with
+         // Google"). Unhinted text keeps subpixel positions and renders the way
+         // Chrome on a Mac does, which is what a screenshot is compared against.
+         // Installed fonts follow fontconfig's hinting instead.
+         ...(process.platform === "linux"
+           ? ["--no-sandbox", "--disable-dev-shm-usage", "--font-render-hinting=none"] : [])];
     const extra = camou
       ? { executablePath: camouOpts.executable_path,
           env: camouOpts.env,
@@ -4852,19 +4829,18 @@ async function daemon() {
       context = browser.contexts()[0];
       if (!context) { await browser.close(); throw new Error("CDP browser has no existing context to attach to"); }
       engineNote = "attached to an existing Chromium context; close disconnects and leaves its browser and tabs open. Video and overlays are off";
-    } else ({ browser, context } = await launchWith(engine));
+    } else ({ browser, context } = await launchWith());
   } catch (e) {
-    if (engine !== "camoufox" || requireEngine) throw e;
-    fallback("camoufox failed to launch — using chromium. " + (pinnedMissing
-      ? "Its pinned playwright-core is missing: run `browse setup`."
-      : "See browsed.log in the session dir."), e.message);
-    engine = "chromium";
-    ({ browser, context } = await launchWith(engine));
+    // Playwright's launch errors are a multi-KB protocol dump: keep the first
+    // line, add the likely fix, and leave the full text in browsed.log.
+    if (engine === "camoufox" && pinnedMissing) {
+      logDaemon(`camoufox launch failed :: ${e.message}`);
+      throw new Error(`camoufox failed to launch: ${String(e.message).split("\n")[0]} ` +
+        "(its pinned playwright-core is missing; 'browse setup' installs it)");
+    }
+    throw e;
   }
   context.__engine = engine; // read by the CDP-only guards below
-  // Both fallbacks above can have changed the engine out from under the
-  // overlay defaults; this is the last point before they are acted on.
-  adoptEngineDefaults(engine);
   context.__engineNote = engineNote; // surfaced once, on the first `open`
   // Draw the animated cursor + keystroke overlay into every page (before the
   // page's own scripts run, and re-run on each navigation) so the recording shows
@@ -6484,8 +6460,8 @@ async function daemon() {
       if (!(CDP_ENDPOINT && cmd === "open" && !url)) await page.goto(url || APP_DEFAULT, { waitUntil: "domcontentloaded", timeout: timeout || 20000 });
       const wall = authWallNote(url || APP_DEFAULT);
       if (cmd === "goto") return `ok - ${await brief()}${wall}`;
-      // Report the engine we ACTUALLY got, once. A camoufox→chromium fallback
-      // otherwise looked identical to a working stealth session.
+      // Engine notes (a CDP attach, a camoufox window that could not fit) are
+      // said once, on the first open.
       let note = "";
       if (context.__engineNote) { aside(`note: ${context.__engineNote}`); context.__engineNote = null; }
       return `opened ${await brief()}${note}${wall}`;

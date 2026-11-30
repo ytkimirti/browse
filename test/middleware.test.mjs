@@ -6,9 +6,8 @@
 //   node test/middleware.test.mjs                       # chromium
 //   BROWSE_ENGINE=camoufox node test/middleware.test.mjs
 //
-// The requested engine is VERIFIED against the daemon log, because browse falls
-// back to chromium when camoufox is unavailable and a silent fallback would mean
-// the camoufox run tested nothing new.
+// The requested engine is VERIFIED against the daemon log, so a run that never
+// reached camoufox cannot pass as a camoufox run.
 //
 // Artifacts land in a temp dir (BROWSE_OUT) removed at the end, and the session
 // name is unique per run, so this never touches a real session.
@@ -166,11 +165,10 @@ try {
     browse("middleware", good, "--remove");
   }
 
-  // The engine actually in use, not the one we asked for: browse falls back to
-  // chromium when camoufox can't launch, and it only says so in the daemon log.
+  // The engine actually in use, from the daemon log.
   const engineLine = /engine (\w+)/.exec(readFileSync(join(OUT, "browsed.log"), "utf8"));
   check(`the daemon really launched ${ENGINE}`, engineLine && engineLine[1] === ENGINE,
-    `daemon reports engine '${engineLine ? engineLine[1] : "?"}' — a silent fallback means this run tested nothing new`);
+    `daemon reports engine '${engineLine ? engineLine[1] : "?"}' — this run tested nothing new`);
 
   r = browse("middleware", "**/*.png", "route => route.abort()");
   check("block registers and reports rule count", r.code === 0 && /2 rules, this one runs first/.test(r.out), `${r.code} ${r.out}`);
