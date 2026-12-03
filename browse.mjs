@@ -691,6 +691,8 @@ const KEEP_WEBM = process.env.BROWSE_KEEP_WEBM === "1";
 // are recorded either way; only the video depends on this.
 const VIDEO_ON = process.env.BROWSE_VIDEO === "1";
 const CDP_ENDPOINT = process.env.BROWSE_CDP || "";
+const CDP_SHARED = Boolean(CDP_ENDPOINT && process.env.BROWSE_CDP_SHARED === "1");
+const ownTabs = new WeakSet(); // shared CDP: the tabs this session opened and their popups
 // Chromium rewrites common new-tab links to stay in the current video flow.
 // Real popups remain opt-in footage; deliberate tabs are composed at close.
 // Under camoufox, default to REAL popups — i.e. skip the same-tab rewrite —
@@ -5127,10 +5129,13 @@ async function daemon() {
     const ours = openingTab;
     // Attached over CDP, other clients share the browser: a tab one of them opened is not ours
     // to follow. Only our own `target new` and popups from our tabs are.
+    // BROWSE_CDP_SHARED (several agents in one browser): even tabs that were open when we
+    // attached belong to someone else, so only popups of tabs we opened count.
     if (CDP_ENDPOINT && !ours) {
       const op = await p.opener().catch(() => null);
-      if (!op || !pages.includes(op) || pages.includes(p)) return;
+      if (!op || !(CDP_SHARED ? ownTabs.has(op) : pages.includes(op)) || pages.includes(p)) return;
     }
+    if (CDP_SHARED) ownTabs.add(p);
     if (ours) wantedPages.add(p); // `browse target new`, not a popup
     wirePage(p);
     pages.push(p);
