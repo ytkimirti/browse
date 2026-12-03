@@ -5122,13 +5122,20 @@ async function daemon() {
   // A popup or a tab the page opened itself: wire it and SWITCH to it, because
   // an agent left driving the page behind the popup is stranded with no way to
   // notice. `browse target <n>` switches back.
-  context.on("page", (p) => {
+  context.on("page", async (p) => {
     if (pages.includes(p)) return;
-    if (openingTab) wantedPages.add(p); // `browse target new`, not a popup
+    const ours = openingTab;
+    // Attached over CDP, other clients share the browser: a tab one of them opened is not ours
+    // to follow. Only our own `target new` and popups from our tabs are.
+    if (CDP_ENDPOINT && !ours) {
+      const op = await p.opener().catch(() => null);
+      if (!op || !pages.includes(op) || pages.includes(p)) return;
+    }
+    if (ours) wantedPages.add(p); // `browse target new`, not a popup
     wirePage(p);
     pages.push(p);
     activate(pages.length - 1);
-    if (!openingTab) note(`↗ switched to popup tab ${activeIdx}: ${p.url() || "about:blank"} · 'browse target' lists tabs · this popup's time is CUT from the video; 'browse target record on' includes it from now`);
+    if (!ours) note(`↗ switched to popup tab ${activeIdx}: ${p.url() || "about:blank"} · 'browse target' lists tabs · this popup's time is CUT from the video; 'browse target record on' includes it from now`);
   });
 
   /** Resolve a selector against whatever is in scope right now: the active tab,
